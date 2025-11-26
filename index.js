@@ -159,10 +159,18 @@ async function pushMetrics(metrics, options) {
   );
 }
 
+const v2 = require("./index_v2");
+
 module.exports = {
   serialize,
   deserialize,
   loadProto,
   pushTimeseries,
   pushMetrics,
+  // v2.0 API
+  serializeV2: v2.serializeV2,
+  deserializeV2: v2.deserializeV2,
+  loadProtoV2: v2.loadProtoV2,
+  pushTimeseriesV2: v2.pushTimeseriesV2,
+  pushMetricsV2: v2.pushMetricsV2,
 };

@@ -61,3 +61,6 @@ export function deserialize(buffer: ArrayBufferLike, options?: Options): Promise
 
 /** Serialize a timeseries object to a protobuf buffer */
 export function serialize(timeseries: Timeseries, options?: Options): Promise<ArrayBufferLike>;
+
+// Remote Write v2.0 API
+export * from './types_v2';
