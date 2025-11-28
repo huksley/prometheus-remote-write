@@ -12,7 +12,11 @@
   "homepage": "https://github.com/huksley/prometheus-remote-write",
   "scripts": {
     "test": "node index.test",
-    "build": "./node_modules/.bin/pbjs -t static-module -o prom.js prom.proto",
+    "test:integration": "node test-integration.js",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down",
+    "docker:logs": "docker-compose logs -f prometheus",
+    "build": "./node_modules/.bin/pbjs -t static-module -o prom.js prom.proto && ./node_modules/.bin/pbjs -t static-module -o prom_v2.js prom_v2.proto",
     "test:ci": "env GRAFANA_PUSH_URL=chamberme GRAFANA_INSTANCE_ID=chamberme GRAFANA_API_KEY=chamberme chamber exec --strict prometheus-remote-write -- node index.test"
   },
   "author": "Ruslan Gainutdinov",
