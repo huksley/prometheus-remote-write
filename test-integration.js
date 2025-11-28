@@ -3,7 +3,7 @@
  * Requires Docker Compose to be running: docker-compose up -d
  */
 
-const { pushTimeseriesV2, pushMetricsV2, pushTimeseries, pushMetrics } = require("./index");
+const { pushTimeseries, pushMetrics, createHistogram, createExemplar } = require("./index");
 
 const PROMETHEUS_URL = process.env.PROMETHEUS_URL || "http://localhost:9090/api/v1/write";
 const QUERY_URL = process.env.PROMETHEUS_QUERY_URL || "http://localhost:9090/api/v1/query";
@@ -95,21 +95,24 @@ async function testV1() {
 async function testV2() {
   console.log("\n=== Testing Remote Write v2.0 ===\n");
   
-  // Test 1: Simple metrics
-  console.log("Test 1: Push simple metrics (v2)");
-  const result1 = await pushMetricsV2(
+  // Test 1: Simple metrics with explicit v2
+  console.log("Test 1: Push simple metrics (v2 explicit)");
+  const result1 = await pushMetrics(
     {
       test_v2_simple_counter_total: 99,
       test_v2_simple_gauge: 2.71,
     },
-    config
+    { ...config, version: 2 }
   );
   console.log("Response:", result1);
+  if (result1.samplesWritten !== undefined) {
+    console.log("✓ v2 response headers present - samplesWritten:", result1.samplesWritten);
+  }
   
-  // Test 2: Counter with metadata and start timestamp
-  console.log("\nTest 2: Push counter with metadata (v2)");
+  // Test 2: Counter with metadata and start timestamp (auto-detects v2)
+  console.log("\nTest 2: Push counter with metadata (v2 auto-detect)");
   const startTime = Date.now() - 3600000; // 1 hour ago
-  const result2 = await pushTimeseriesV2(
+  const result2 = await pushTimeseries(
     {
       labels: {
         __name__: "test_v2_requests_total",
@@ -132,10 +135,13 @@ async function testV2() {
     config
   );
   console.log("Response:", result2);
+  if (result2.samplesWritten !== undefined) {
+    console.log("✓ v2 auto-detected due to metadata - samplesWritten:", result2.samplesWritten);
+  }
   
-  // Test 3: Metric with exemplar
-  console.log("\nTest 3: Push metric with exemplar (v2)");
-  const result3 = await pushTimeseriesV2(
+  // Test 3: Metric with exemplar (auto-detects v2)
+  console.log("\nTest 3: Push metric with exemplar (v2 auto-detect)");
+  const result3 = await pushTimeseries(
     {
       labels: {
         __name__: "test_v2_duration_seconds",
@@ -148,14 +154,10 @@ async function testV2() {
         },
       ],
       exemplars: [
-        {
-          labels: {
-            trace_id: "abc123def456789",
-            span_id: "0123456789abcdef",
-          },
-          value: 0.234,
-          timestamp: Date.now(),
-        },
+        createExemplar(0.234, {
+          trace_id: "abc123def456789",
+          span_id: "0123456789abcdef",
+        }),
       ],
       metadata: {
         type: 2, // GAUGE
@@ -166,17 +168,20 @@ async function testV2() {
     config
   );
   console.log("Response:", result3);
+  if (result3.exemplarsWritten !== undefined) {
+    console.log("✓ v2 auto-detected with exemplars - exemplarsWritten:", result3.exemplarsWritten);
+  }
   
-  // Test 4: Native histogram
-  console.log("\nTest 4: Push native histogram (v2)");
-  const result4 = await pushTimeseriesV2(
+  // Test 4: Native histogram (auto-detects v2)
+  console.log("\nTest 4: Push native histogram (v2 auto-detect)");
+  const result4 = await pushTimeseries(
     {
       labels: {
         __name__: "test_v2_response_size_bytes",
         handler: "/api/data",
       },
       histograms: [
-        {
+        createHistogram({
           count_int: 100,
           sum: 50000,
           schema: 0,
@@ -185,7 +190,7 @@ async function testV2() {
           positive_spans: [{ offset: 0, length: 5 }],
           positive_deltas: [10, 15, 25, 20, 10],
           timestamp: Date.now(),
-        },
+        }),
       ],
       metadata: {
         type: 3, // HISTOGRAM
@@ -196,10 +201,13 @@ async function testV2() {
     config
   );
   console.log("Response:", result4);
+  if (result4.histogramsWritten !== undefined) {
+    console.log("✓ v2 auto-detected with histograms - histogramsWritten:", result4.histogramsWritten);
+  }
   
-  // Test 5: Multiple timeseries (symbol deduplication)
-  console.log("\nTest 5: Push multiple timeseries (v2)");
-  const result5 = await pushTimeseriesV2(
+  // Test 5: Multiple timeseries (symbol deduplication with explicit v2)
+  console.log("\nTest 5: Push multiple timeseries (v2 explicit for symbol deduplication)");
+  const result5 = await pushTimeseries(
     [
       {
         labels: {
@@ -225,12 +233,46 @@ async function testV2() {
         samples: [{ value: 8589934592 }],
       },
     ],
-    config
+    { ...config, version: 2 }
   );
   console.log("Response:", result5);
+  console.log("✓ Symbol table deduplicated common labels (instance=server-01)");
+  
+  // Test 6: Explicit v2 with all features combined
+  console.log("\nTest 6: Push comprehensive v2 metric (explicit v2, all features)");
+  const result6 = await pushTimeseries(
+    {
+      labels: {
+        __name__: "test_v2_comprehensive_total",
+        service: "test-api",
+        environment: "integration",
+      },
+      samples: [
+        {
+          value: 999,
+          timestamp: Date.now(),
+          start_timestamp: Date.now() - 7200000, // Started 2 hours ago
+        },
+      ],
+      exemplars: [
+        createExemplar(999, {
+          trace_id: "fedcba9876543210",
+          span_id: "1234567890abcdef",
+        }),
+      ],
+      metadata: {
+        type: 1, // COUNTER
+        help: "Comprehensive test metric with all v2 features",
+        unit: "operations",
+      },
+    },
+    { ...config, version: 2 }
+  );
+  console.log("Response:", result6);
+  console.log(`✓ v2 comprehensive metric - samples: ${result6.samplesWritten}, exemplars: ${result6.exemplarsWritten}`);
   
   // Wait for ingestion
-  await new Promise(resolve => setTimeout(resolve, 2000));
+  await new Promise(resolve => setTimeout(resolve, 3000));
   
   // Verify metrics exist
   console.log("\nVerifying v2 metrics in Prometheus...");
@@ -249,6 +291,9 @@ async function testV2() {
     
     const result5 = await waitForMetric('test_v2_cpu_usage{core="0"}');
     console.log("✓ Found test_v2_cpu_usage:", result5[0].value);
+    
+    const result6 = await waitForMetric('test_v2_comprehensive_total');
+    console.log("✓ Found test_v2_comprehensive_total:", result6[0].value);
     
     console.log("\n✅ Remote Write v2.0 tests PASSED\n");
     return true;

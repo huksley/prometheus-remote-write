@@ -2,7 +2,7 @@
 
 ## What's New in v2.0
 
-The Prometheus Remote Write 2.0 protocol introduces several improvements:
+The Prometheus Remote Write 2.0 protocol introduces several improvements that are now seamlessly integrated into the library. The same `pushTimeseries` and `pushMetrics` functions automatically use v2 when needed, or you can explicitly specify `version: 2` in options.
 
 ### 1. Symbol Table Deduplication
 Labels and metadata strings are deduplicated using a symbol table, reducing payload size for high-cardinality metrics.
@@ -32,24 +32,28 @@ Labels and metadata strings are deduplicated using a symbol table, reducing payl
 Support for Prometheus native histograms with exponential or custom bucketing.
 
 ```javascript
-await pushTimeseriesV2({
+import { pushTimeseries, createHistogram } from "prometheus-remote-write";
+
+await pushTimeseries({
   labels: { __name__: "response_time_seconds" },
-  histograms: [{
-    count_int: 150,
-    sum: 45.5,
-    schema: 0, // Exponential buckets
-    positive_spans: [{ offset: 0, length: 5 }],
-    positive_deltas: [10, 15, 30, 20, 10],
-    timestamp: Date.now()
-  }]
-});
+  histograms: [
+    createHistogram({
+      count_int: 150,
+      sum: 45.5,
+      schema: 0, // Exponential buckets
+      positive_spans: [{ offset: 0, length: 5 }],
+      positive_deltas: [10, 15, 30, 20, 10],
+      timestamp: Date.now()
+    })
+  ]
+}, config);
 ```
 
 ### 3. Enhanced Metadata
 Include metric type, help text, and units with your samples.
 
 ```javascript
-await pushTimeseriesV2({
+await pushTimeseries({
   labels: { __name__: "http_requests_total" },
   samples: [{ value: 100 }],
   metadata: {
@@ -57,43 +61,43 @@ await pushTimeseriesV2({
     help: "Total HTTP requests",
     unit: "requests"
   }
-});
+}, config);
 ```
 
 ### 4. Exemplar Support
 Link metrics to traces for better observability.
 
 ```javascript
-await pushTimeseriesV2({
+import { pushTimeseries, createExemplar } from "prometheus-remote-write";
+
+await pushTimeseries({
   labels: { __name__: "request_duration_seconds" },
   samples: [{ value: 0.234 }],
-  exemplars: [{
-    labels: { trace_id: "abc123" },
-    value: 0.234,
-    timestamp: Date.now()
-  }]
-});
+  exemplars: [
+    createExemplar(0.234, { trace_id: "abc123" })
+  ]
+}, config);
 ```
 
 ### 5. Start Timestamps
 Include counter start times for more accurate rate calculations.
 
 ```javascript
-await pushTimeseriesV2({
+await pushTimeseries({
   labels: { __name__: "requests_total" },
   samples: [{
     value: 1523,
     timestamp: Date.now(),
     start_timestamp: Date.now() - 3600000 // Started 1h ago
   }]
-});
+}, config);
 ```
 
 ### 6. Response Headers
 Get feedback on what was written.
 
 ```javascript
-const result = await pushMetricsV2({ my_metric: 42 }, config);
+const result = await pushMetrics({ my_metric: 42 }, { ...config, version: 2 });
 console.log(`Samples written: ${result.samplesWritten}`);
 console.log(`Histograms written: ${result.histogramsWritten}`);
 console.log(`Exemplars written: ${result.exemplarsWritten}`);
@@ -101,54 +105,73 @@ console.log(`Exemplars written: ${result.exemplarsWritten}`);
 
 ## Migration Steps
 
-### Step 1: Update Function Names
+### Step 1: No Changes Required for Basic Usage
 
-Simply add `V2` suffix to existing function calls:
+The library now automatically handles protocol versioning. Your existing code continues to work:
 
 ```javascript
-// Before
 import { pushMetrics, pushTimeseries } from "prometheus-remote-write";
 
-// After
-import { pushMetricsV2, pushTimeseriesV2 } from "prometheus-remote-write";
-```
+// Works as before - uses v1 by default
+await pushMetrics({ active_users: 42 }, config);
 
-### Step 2: Keep Your Existing Code (Mostly)
-
-The v2 API is backward compatible for simple use cases:
-
-```javascript
-// This works with both v1 and v2!
-await pushMetricsV2({ active_users: 42 }, config);
-
-await pushTimeseriesV2({
+await pushTimeseries({
   labels: { __name__: "test_metric" },
   samples: [{ value: 100 }]
 }, config);
 ```
 
-### Step 3: Enhance with v2 Features (Optional)
+### Step 2: Enable v2 Features (Optional)
 
-Add metadata, exemplars, or start timestamps where beneficial:
+To use v2 features, either:
 
+**Option A: Auto-detection** - Just add v2 features and they'll be automatically detected:
 ```javascript
-await pushTimeseriesV2({
+await pushTimeseries({
   labels: { __name__: "http_requests_total", method: "GET" },
   samples: [{
     value: 1523,
     timestamp: Date.now(),
-    start_timestamp: counterStartTime // NEW in v2
+    start_timestamp: counterStartTime // v2 auto-detected
   }],
-  metadata: { // NEW in v2
+  metadata: { // v2 auto-detected
     type: 1, // COUNTER
     help: "Total HTTP requests",
     unit: "requests"
-  },
-  exemplars: [{ // NEW in v2
-    labels: { trace_id: "abc123" },
-    value: 1523,
-    timestamp: Date.now()
-  }]
+  }
+}, config);
+```
+
+**Option B: Explicit version** - Specify version in config:
+```javascript
+await pushMetrics({ my_metric: 42 }, { ...config, version: 2 });
+```
+
+### Step 3: Use Helper Functions for Advanced Features
+
+```javascript
+import { pushTimeseries, createExemplar, createHistogram } from "prometheus-remote-write";
+
+await pushTimeseries({
+  labels: { __name__: "request_duration_seconds" },
+  samples: [{ value: 0.234 }],
+  exemplars: [
+    createExemplar(0.234, { trace_id: "abc123" })
+  ]
+}, config);
+
+// Or use native histograms
+await pushTimeseries({
+  labels: { __name__: "response_size_bytes" },
+  histograms: [
+    createHistogram({
+      count_int: 150,
+      sum: 45.5,
+      schema: 0,
+      positive_spans: [{ offset: 0, length: 5 }],
+      positive_deltas: [10, 15, 30, 20, 10],
+    })
+  ]
 }, config);
 ```
 
@@ -160,7 +183,6 @@ await pushTimeseriesV2({
 ```
 Content-Type: application/x-protobuf
 Content-Encoding: snappy
-X-Prometheus-Remote-Write-Version: 0.1.0
 ```
 
 **v2.0:**
@@ -175,27 +197,27 @@ X-Prometheus-Remote-Write-Version: 2.0.0
 **v1.x:** Uses `prometheus.WriteRequest`
 **v2.0:** Uses `io.prometheus.write.v2.Request`
 
-Both are automatically handled by this library.
+Both are automatically handled by this library based on the `version` option or auto-detection.
 
 ## Compatibility
 
-- **v1.x functions** still work and use the old protocol
-- **v2.0 functions** are new and use the new protocol
-- Both can coexist in the same application
-- Receivers must support v2.0 (check your Prometheus/receiver version)
+- **Same functions** work for both v1 and v2 protocols
+- Protocol version is **auto-detected** from your data or specified via `version` option
+- Both protocols can coexist in the same application
+- Receivers must support v2.0 to use advanced features (check your Prometheus/receiver version)
 
 ## Recommended Migration Path
 
-1. **Start testing** v2 in non-critical paths
-2. **Add metadata** to improve observability
-3. **Enable exemplars** for trace correlation
-4. **Add start timestamps** for better rate accuracy
-5. **Use native histograms** for better histogram representation
-6. **Full migration** once validated
+1. **Continue using existing code** - No changes needed for basic metrics
+2. **Add metadata** to improve observability (auto-enables v2)
+3. **Enable exemplars** for trace correlation (auto-enables v2)
+4. **Add start timestamps** for better rate accuracy (auto-enables v2)
+5. **Use native histograms** for better histogram representation (requires v2)
+6. **Explicit v2** using `version: 2` option for all metrics to benefit from symbol deduplication
 
 ## When to Use v2.0
 
-Use v2.0 if:
+Use v2.0 (via `version: 2` or auto-detection) if:
 - ✅ You have high-cardinality metrics (symbol deduplication helps)
 - ✅ You want to correlate metrics with traces (exemplars)
 - ✅ You use histograms (native histograms are more efficient)
@@ -210,24 +232,27 @@ Stick with v1.x if:
 ### "No endpoint configured" error
 Make sure to provide the `url` option:
 ```javascript
-await pushMetricsV2({ my_metric: 42 }, { url: "http://localhost:9090/api/v1/write" });
+await pushMetrics({ my_metric: 42 }, { url: "http://localhost:9090/api/v1/write" });
 ```
 
 ### Receiver rejects v2.0 requests
-Check if your Prometheus/receiver version supports v2.0. Fall back to v1.x functions if needed.
+Check if your Prometheus/receiver version supports v2.0. Explicitly use `version: 1` if needed:
+```javascript
+await pushMetrics({ my_metric: 42 }, { ...config, version: 1 });
+```
 
 ### Symbol table issues
 The library automatically builds the symbol table. No manual intervention needed.
 
 ## Examples
 
-See `examples_v2.js` for comprehensive examples covering:
-- Simple metrics
+See the `index.test.js` file for comprehensive examples covering:
+- Simple metrics (v1 and v2)
 - Counters with metadata
 - Metrics with exemplars
 - Native histograms
 - Multiple timeseries
-- Custom histograms
+- Helper functions (`createHistogram`, `createExemplar`)
 
 ## Further Reading
 

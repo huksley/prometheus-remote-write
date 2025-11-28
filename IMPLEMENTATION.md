@@ -1,7 +1,7 @@
 # Prometheus Remote Write 2.0 Implementation Summary
 
 ## Overview
-Successfully added full support for Prometheus Remote Write 2.0 specification to the `prometheus-remote-write` npm package.
+Successfully integrated full support for Prometheus Remote Write 2.0 specification into the `prometheus-remote-write` npm package with a unified API that seamlessly handles both v1 and v2 protocols.
 
 ## What Was Implemented
 
@@ -10,28 +10,32 @@ Successfully added full support for Prometheus Remote Write 2.0 specification to
 - **File**: `prom_v2.js` - Generated JavaScript code from proto using protobufjs
 - Supports all v2.0 features: symbols, native histograms, metadata, exemplars
 
-### 2. Core Implementation (`index_v2.js`)
-- **Symbol Table Management**: Deduplicates label names/values across timeseries
-- **Serialization**: Converts JavaScript objects to v2 protobuf format
-- **Deserialization**: Parses v2 protobuf back to JavaScript
-- **Push Functions**: `pushTimeseriesV2()` and `pushMetricsV2()`
-- **Proper Headers**: Automatically sets v2.0 headers including Content-Type and version
+### 2. Unified Core Implementation (`index.js`)
+- **Automatic Protocol Detection**: Detects v2 features and switches protocols automatically
+- **Symbol Table Management**: Deduplicates label names/values across timeseries (v2)
+- **Serialization**: Handles both v1 and v2 protobuf formats
+- **Deserialization**: Parses v1 and v2 protobuf back to JavaScript
+- **Push Functions**: `pushTimeseries()` and `pushMetrics()` work with both protocols
+- **Helper Functions**: `createHistogram()` and `createExemplar()` for v2 features
+- **Proper Headers**: Automatically sets appropriate headers based on protocol version
 
-### 3. TypeScript Definitions (`types_v2.d.ts`)
-Complete type definitions for:
-- `TimeseriesV2` - with samples, histograms, exemplars, metadata
-- `SampleV2` - including start_timestamp for counters
-- `HistogramV2` - native histogram with exponential/custom buckets
-- `MetadataV2` - metric type, help text, units
-- `ExemplarV2` - trace correlation
-- `OptionsV2` - configuration options
-- `ResultV2` - response with written counts
+### 3. Unified TypeScript Definitions (`types.d.ts`)
+Complete type definitions covering both v1 and v2:
+- `Timeseries` - supports samples, histograms, exemplars, metadata
+- `Sample` - including optional `start_timestamp` for v2
+- `Histogram` - native histogram with exponential/custom buckets
+- `Metadata` - metric type, help text, units
+- `Exemplar` - trace correlation
+- `Options` - configuration with optional `version` field
+- `Result` - response with v2 written counts (when applicable)
+- Helper function types
 
 ### 4. Integration & Testing
 
 #### Unit Tests
-- `index_v2.test.js` - Unit tests for v2 functionality
-- Tests symbol table building, serialization, API calls
+- `index.test.js` - Comprehensive test suite for both v1 and v2
+- Tests symbol table building, serialization, auto-detection, helper functions
+- Covers both protocol versions
 
 #### Integration Tests  
 - `test-integration.js` - Full integration test suite
@@ -47,24 +51,16 @@ Complete type definitions for:
 ### 5. Documentation
 
 #### README Updates
-- Added v2.0 usage examples
-- Migration guide from v1.x to v2.0
+- Unified API documentation showing single set of methods
+- Examples of v2 features with auto-detection
+- Migration guide from v1.x to v2.0 (seamless transition)
 - Benefits and key differences
 - Testing instructions
-- API reference
-
-#### Examples
-- `examples_v2.js` - Comprehensive examples demonstrating:
-  - Simple metrics
-  - Counters with metadata and start timestamps
-  - Exemplars for trace correlation
-  - Native exponential histograms
-  - Custom bucket histograms
-  - Multiple timeseries (symbol deduplication)
+- API reference for unified functions
 
 ### 6. Build & Scripts
 Updated `package.json` with:
-- `npm run test:v2` - Run v2 unit tests
+- `npm test` - Run comprehensive test suite (v1 and v2)
 - `npm run test:integration` - Run integration tests
 - `npm run docker:up` - Start Prometheus
 - `npm run docker:down` - Stop Prometheus
@@ -145,40 +141,45 @@ Tested against: **Prometheus latest** (with flags):
 - `--enable-feature=exemplar-storage`
 
 ## Backward Compatibility
-- v1.x API unchanged and fully functional
-- v2 API uses separate functions with `V2` suffix
-- Both protocols can be used simultaneously
-- No breaking changes
+- **Unified API**: Same functions (`pushTimeseries`, `pushMetrics`) work for both v1 and v2
+- **Auto-detection**: Protocol version automatically selected based on data features
+- **Explicit control**: Optional `version` parameter for manual selection
+- **No breaking changes**: Existing code continues to work unchanged
 
-## Files Created/Modified
+## Files Structure
 
-### New Files
+### Core Files
+- `index.js` - Unified implementation with both v1 and v2 protocols
+- `types.d.ts` - Unified TypeScript definitions
+- `index.test.js` - Comprehensive test suite
+
+### Protocol Definitions
+- `prom.proto` - v1 protocol definition
+- `prom.js` - Generated v1 protobuf code
 - `prom_v2.proto` - v2 protocol definition
-- `prom_v2.js` - Generated protobuf code
-- `index_v2.js` - v2 implementation
-- `types_v2.d.ts` - TypeScript definitions
-- `index_v2.test.js` - v2 unit tests
+- `prom_v2.js` - Generated v2 protobuf code
+
+### Testing & Docker
 - `test-integration.js` - Integration tests
-- `examples_v2.js` - Usage examples
 - `docker-compose.yml` - Prometheus setup
 - `prometheus.yml` - Prometheus config
 - `.dockerignore` - Docker ignore file
 
-### Modified Files
-- `index.js` - Export v2 functions
-- `types.d.ts` - Reference v2 types
-- `package.json` - Add test scripts
-- `README.md` - Documentation updates
+### Documentation
+- `README.md` - Main documentation with unified API
+- `MIGRATION_V2.md` - v2 migration guide
+- `IMPLEMENTATION.md` - This file
 
 ## Next Steps / Future Enhancements
 1. ✅ Support for native histograms - **DONE**
 2. ✅ Symbol table deduplication - **DONE**
 3. ✅ Metadata and exemplars - **DONE**
 4. ✅ Integration tests - **DONE**
-5. Publish to npm with updated version
-6. Add CI/CD workflow for automated testing
-7. Performance benchmarks (v1 vs v2 payload sizes)
-8. Support for streaming/chunked writes
+5. ✅ Unified API without v2 suffixes - **DONE**
+6. Publish to npm with updated version
+7. Add CI/CD workflow for automated testing
+8. Performance benchmarks (v1 vs v2 payload sizes)
+9. Support for streaming/chunked writes
 
 ## References
 - [Prometheus Remote Write 2.0 Spec](https://prometheus.io/docs/specs/prw/remote_write_spec_2_0/)

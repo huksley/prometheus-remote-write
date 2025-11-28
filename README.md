@@ -40,20 +40,22 @@ Pretty much anything from https://prometheus.io/docs/operating/integrations/#rem
 
 ## Remote Write 2.0 Support
 
-This library now supports **Prometheus Remote Write 2.0**, which offers improved efficiency through symbol table deduplication, native histogram support, and enhanced metadata capabilities.
+This library supports **Prometheus Remote Write 2.0**, which offers improved efficiency through symbol table deduplication, native histogram support, and enhanced metadata capabilities.
 
-📖 **[Read the Migration Guide](MIGRATION_V2.md)** for detailed information about v2.0 features and how to upgrade.
+The v2 protocol is automatically used when your data includes v2-specific features (histograms, exemplars, metadata, start_timestamp). You can also explicitly specify the protocol version using the `version` option.
+
+📖 **[Read the Migration Guide](MIGRATION_V2.md)** for detailed information about v2.0 features.
 
 See the [Prometheus Remote Write 2.0 Specification](https://prometheus.io/docs/specs/prw/remote_write_spec_2_0/) for more details.
 
-## Usage:
+## Usage
 
-### Remote Write 1.x (Classic)
+### Simple Metrics
 
 ```js
 import { pushTimeseries, pushMetrics } from "prometheus-remote-write";
 
-// Just push some metrics metrics
+// Just push some simple metrics
 await pushMetrics(
   {
     queue_depth_total: 100,
@@ -63,7 +65,11 @@ await pushMetrics(
     labels: { service: "queue-worker" },
   }
 );
+```
 
+### Timeseries with Full Control (v1 Protocol)
+
+```js
 // Follows remote_write payload format (see https://github.com/prometheus/prometheus/blob/main/prompb/types.proto)
 await pushTimeseries(
   {
@@ -84,24 +90,15 @@ await pushTimeseries(
 );
 ```
 
-### Remote Write 2.0 (New)
+### Using Remote Write 2.0 Features
+
+The v2 protocol is automatically enabled when you use v2-specific features:
 
 ```js
-import { pushTimeseriesV2, pushMetricsV2 } from "prometheus-remote-write";
+import { pushTimeseries, pushMetrics, createExemplar, createHistogram } from "prometheus-remote-write";
 
-// Push simple metrics with v2.0
-await pushMetricsV2(
-  {
-    queue_depth_total: 100,
-  },
-  {
-    url: process.env.GRAFANA_PUSH_URL || "http://localhost:9201",
-    labels: { service: "queue-worker" },
-  }
-);
-
-// Push timeseries with metadata and exemplars
-await pushTimeseriesV2(
+// Auto-detects v2 protocol due to metadata
+await pushTimeseries(
   {
     labels: {
       __name__: "http_requests_total",
@@ -121,27 +118,27 @@ await pushTimeseriesV2(
       unit: "requests",
     },
     exemplars: [
-      {
-        labels: {
-          trace_id: "abc123def456",
-        },
-        value: 150,
-        timestamp: Date.now(),
-      },
+      createExemplar(150, { trace_id: "abc123def456" }),
     ],
   },
   config
 );
 
-// Push native histograms (new in v2.0)
-await pushTimeseriesV2(
+// Or explicitly specify v2 protocol
+await pushMetrics(
+  { my_metric: 42 },
+  { ...config, version: 2 }
+);
+
+// Push native histograms (requires v2)
+await pushTimeseries(
   {
     labels: {
       __name__: "http_request_duration_seconds",
       instance: "localhost:8080",
     },
     histograms: [
-      {
+      createHistogram({
         count_int: 100,
         sum: 45.5,
         schema: 0, // Base-2 exponential buckets
@@ -150,7 +147,7 @@ await pushTimeseriesV2(
         positive_spans: [{ offset: 0, length: 3 }],
         positive_deltas: [10, 15, 20],
         timestamp: Date.now(),
-      },
+      }),
     ],
   },
   config
@@ -160,6 +157,7 @@ await pushTimeseriesV2(
 ## Configuration
 
 ### Full config - only url is required
+```js
 const config = {
   // Remote url
   url: "http://localhost:9201",
@@ -168,6 +166,8 @@ const config = {
     username: "...",
     password: "...",
   },
+  // Protocol version (1 or 2, auto-detected if not specified)
+  version: 2,
   // Optional prometheus protocol descripton .proto/.json
   proto: undefined,
   // Override default console.name(...log) used
@@ -177,79 +177,81 @@ const config = {
   timing: false,
   // Override used node-fetch
   fetch: undefined,
-  // Additional labels to apply to each timeseries, i.e. [{ service: "SQS" }]
-  labels: undefined,
+  // Additional labels to apply to each timeseries
+  labels: { service: "my-service" },
   // Additional HTTP headers to send with each request
   headers: undefined
 };
-
-// V2 config (extends base config)
-const configV2 = {
-  // All options from config above, plus:
-  // V2 automatically adds these headers:
-  // - Content-Type: application/x-protobuf;proto=io.prometheus.write.v2.Request
-  // - X-Prometheus-Remote-Write-Version: 2.0.0
-  // - Content-Encoding: snappy
-};
 ```
+
+**Note:** When using v2 protocol (automatically or via `version: 2`), the following headers are automatically added:
+- `Content-Type: application/x-protobuf;proto=io.prometheus.write.v2.Request`
+- `X-Prometheus-Remote-Write-Version: 2.0.0`
+- `Content-Encoding: snappy`
 
 ## API Reference
 
-### Remote Write 1.x
+### Main Functions
 
-- `pushTimeseries(timeseries, options)` - Push timeseries with full control
-- `pushMetrics(metrics, options)` - Push simple key-value metrics
+- `pushTimeseries(timeseries, options)` - Push timeseries with full control (auto-detects protocol version)
+- `pushMetrics(metrics, options)` - Push simple key-value metrics (auto-detects protocol version)
 - `serialize(payload, options)` - Serialize to protobuf
 - `deserialize(buffer, options)` - Deserialize from protobuf
 
-### Remote Write 2.0
+### Helper Functions (v2 Features)
 
-- `pushTimeseriesV2(timeseries, options)` - Push timeseries with v2.0 features
-- `pushMetricsV2(metrics, options)` - Push simple metrics using v2.0
-- `serializeV2(payload, options)` - Serialize to v2.0 protobuf format
-- `deserializeV2(buffer, options)` - Deserialize from v2.0 protobuf
-- `loadProtoV2(options)` - Load v2.0 protocol definition
+- `createHistogram(options)` - Create a histogram sample for native histogram support
+- `createExemplar(value, labels, timestamp)` - Create an exemplar to attach to samples
+- `buildSymbolTable(timeseries)` - Build symbol table from timeseries (internal utility)
+- `labelsToRefs(labels, symbolMap)` - Convert labels to refs array (internal utility)
 
-## Migration from v1.x to v2.0
+## Protocol Version Selection
 
-The v2.0 API is designed to be easy to adopt:
+The library automatically chooses the appropriate protocol version:
+
+1. **Explicit version**: Use `version: 1` or `version: 2` in options
+2. **Auto-detection**: v2 is used if data contains:
+   - Histograms
+   - Exemplars
+   - Metadata
+   - Samples with `start_timestamp`
+3. **Default**: v1 protocol for simple samples
+
+## Migration Guide
+
+### From v1 to v2 Protocol
+
+The transition is seamless - the same methods work for both protocols:
 
 ```js
-// v1.x
-import { pushMetrics } from "prometheus-remote-write";
+// v1.x protocol (default for simple data)
 await pushMetrics({ my_metric: 42 }, config);
 
-// v2.0 - just add V2 suffix
-import { pushMetricsV2 } from "prometheus-remote-write";
-await pushMetricsV2({ my_metric: 42 }, config);
+// v2 protocol (explicit)
+await pushMetrics({ my_metric: 42 }, { ...config, version: 2 });
+
+// v2 protocol (auto-detected with metadata)
+await pushTimeseries({
+  labels: { __name__: "my_metric" },
+  samples: [{ value: 42 }],
+  metadata: { type: 1, help: "My metric" }
+}, config);
 ```
 
-### Key Differences in v2.0:
+### Key Benefits of v2:
 
-1. **Symbol Table**: Labels and metadata strings are deduplicated using a symbol table for efficiency
-2. **Native Histograms**: Support for Prometheus native histogram format
-3. **Enhanced Metadata**: Include metric type, help text, and units
-4. **Start Timestamps**: Counter created timestamps for better rate calculations
-5. **Exemplars**: Attach trace IDs or request IDs to metrics
-6. **Response Headers**: Get feedback on samples/histograms/exemplars written
-
-### Benefits of v2.0:
-
-- **Reduced bandwidth**: Symbol deduplication reduces payload size for high-cardinality metrics
-- **Better observability**: Metadata and exemplars provide richer context
-- **Native histograms**: More accurate histogram representation with better compression
-- **Improved accuracy**: Start timestamps enable more precise rate calculations
+1. **Reduced bandwidth**: Symbol deduplication reduces payload size for high-cardinality metrics
+2. **Better observability**: Metadata and exemplars provide richer context
+3. **Native histograms**: More accurate histogram representation with better compression
+4. **Improved accuracy**: Start timestamps enable more precise rate calculations
+5. **Response feedback**: Get counts of samples/histograms/exemplars written
 
 ## Testing
 
 ### Unit Tests
 
 ```bash
-# Test v1.x implementation
 npm test
-
-# Test v2.0 implementation
-npm run test:v2
 ```
 
 ### Integration Tests
@@ -281,6 +283,8 @@ The integration tests verify:
 ## Links
 
 - https://prometheus.io/docs/prometheus/latest/configuration/configuration/#remote_write
+- https://prometheus.io/docs/specs/prw/remote_write_spec_2_0/
 - https://grafana.com/docs/grafana-cloud/metrics-prometheus/
 - https://docs.newrelic.com/docs/infrastructure/prometheus-integrations/install-configure-remote-write/set-your-prometheus-remote-write-integration/
 - https://prometheus.io/docs/operating/integrations/#remote-endpoints-and-storage
+

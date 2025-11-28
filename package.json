@@ -12,7 +12,6 @@
   "homepage": "https://github.com/huksley/prometheus-remote-write",
   "scripts": {
     "test": "node index.test",
-    "test:v2": "node index_v2.test",
     "test:integration": "node test-integration.js",
     "docker:up": "docker-compose up -d",
     "docker:down": "docker-compose down",
